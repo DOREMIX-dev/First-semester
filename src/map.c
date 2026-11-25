@@ -1,4 +1,5 @@
 #include "map.h"
+#include "entity.h"
 #include "utils.h"
 #include <ctype.h>
 #include <limits.h>
@@ -10,8 +11,6 @@
 #define PERCENT_TOTAL 100
 #define TILE_WALL '#'
 #define TILE_FLOOR '.'
-#define TILE_TREE 'T'
-#define TILE_ROCK 'R'
 #define TILE_UP 'U'
 #define TILE_DOWN 'D'
 #define TILE_HERO '@'
@@ -23,6 +22,9 @@ typedef struct Map {
     int width;
     int height;
     int depth;
+    // Храним здесь объекты этажа.
+    Entity* entities;
+    size_t entity_count;
 } Map;
 
 static void clear_cells(Map* dungeon)
@@ -39,6 +41,8 @@ static void clear_cells(Map* dungeon)
 
 static void destroy_map(Map* map)
 {
+    // При удалении карты освобождаем и её объекты.
+    destroy_entities(map->entities);
     clear_cells(map);
     printf("Память структуры по адресу %p освобождена\n", (void*)map);
     free(map);
@@ -114,13 +118,21 @@ int generate_map(Map* dungeon, Player* player)
         }
     }
     obstacles = ((width - 2) * (height - 2) * OBSTACLE_PERCENT + PERCENT_TOTAL - 1) / PERCENT_TOTAL;
+    // Выделяем память под объекты этажа.
+    if (obstacles > candidates) obstacles = candidates;
+    if (obstacles > 0) {
+        dungeon->entities = allocate_entities((size_t)obstacles);
+        if (!dungeon->entities) return 0;
+    }
     /* Выбор без повторений: число препятствий не зависит от удачи в цикле. */
     for (y = 1; y < height - 1; y++) {
         for (x = 1; x < width - 1; x++) {
             if (dungeon->cells[y][x] != TILE_FLOOR ||
                 is_stair_path(x, y, player->x, player->y, down_x, down_y)) continue;
             if (random_between(1, candidates) <= obstacles) {
-                dungeon->cells[y][x] = random_between(0, 1) ? TILE_TREE : TILE_ROCK;
+                // Выбираем случайный объект и добавляем его в массив.
+                EntityType type = (EntityType)random_between(ENT_TREE, ENT_MONSTER);
+                dungeon->entities[dungeon->entity_count++] = make_entity(type, x, y, dungeon->depth);
                 obstacles--;
             }
             candidates--;
@@ -136,6 +148,9 @@ char visible_tile(const Map* dungeon, const Player* player, int x, int y)
     int dy = y - player->y;
     if (dx * dx + dy * dy > VISIBILITY_RADIUS * VISIBILITY_RADIUS) return TILE_UNKNOWN;
     if (dx == 0 && dy == 0) return TILE_HERO;
+    Entity* entity = find_entity_at(dungeon->entities, dungeon->entity_count, x, y);
+    // Показываем значок объекта на карте.
+    if (entity) return entity->symbol;
     return dungeon->cells[y][x];
 }
 
@@ -155,6 +170,8 @@ int can_walk(const Map* dungeon, int x, int y)
 {
     char tile;
     if (x < 0 || y < 0 || x >= dungeon->width || y >= dungeon->height) return 0;
+    // На занятую клетку пройти нельзя.
+    if (find_entity_at(dungeon->entities, dungeon->entity_count, x, y)) return 0;
     tile = dungeon->cells[y][x];
     return tile == TILE_FLOOR || tile == TILE_UP || tile == TILE_DOWN;
 }
@@ -256,7 +273,7 @@ void adventure(Player* player, GameClock* clock)
         destroy_map(map);
         return;
     }
-    puts("Подземелье: @ — герой, # — стена, T/R — препятствия, U — домой, D — вниз.");
+    puts("Подземелье: @ — герой, # — стена, T — дерево, R — камень, + — аптечка, M — монстр, U — домой, D — вниз.");
     for (;;) {
         Direction direction;
         printf("HP: %d/%d | Выносливость: %d/%d | Золото: %d | Этаж: %d | Время: %02d:00\n",
