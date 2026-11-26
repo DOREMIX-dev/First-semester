@@ -16,6 +16,8 @@
 #define STONE_ITEM_ID 2
 #define MONSTER_DROP_ID 4
 #define NO_ITEM_ID 0
+#define HEALING_HP 20
+#define HEALING_STAMINA 10
 
 // На глубоких этажах характеристики выше.
 static int scaled_stat(int base, int depth)
@@ -83,4 +85,35 @@ void destroy_entities(Entity* entities)
     if (!entities) return;
     printf("Память массива сущностей по адресу %p освобождена\n", (void*)entities);
     free(entities);
+}
+
+// Бьём по ресурсу и кладём добычу в рюкзак.
+void harvest_resource(Entity* entity, Player* player, const char item_names[][MAX_NAME_LEN])
+{
+    int damage = player->attack < entity->hp ? player->attack : entity->hp;
+    entity->hp -= damage;
+    if (entity->hp > 0) {
+        printf("Нанесено %d урона. Прочность ресурса: %d/%d.\n",
+            damage, entity->hp, entity->max_hp);
+        return;
+    }
+
+    entity->is_alive = 0;
+    if (collect_item(player, entity->drop_item_id))
+        printf("Вы добыли ресурс: %s!\n", item_names[entity->drop_item_id]);
+    else
+        puts("Рюкзак полон!");
+}
+
+// Аптечка пополняет здоровье и выносливость.
+void use_healing_item(Entity* entity, Player* player)
+{
+    int hp = player->max_hp - player->hp;
+    int stamina = player->max_stamina - player->stamina;
+    if (hp > HEALING_HP) hp = HEALING_HP;
+    if (stamina > HEALING_STAMINA) stamina = HEALING_STAMINA;
+    player->hp += hp;
+    player->stamina += stamina;
+    entity->is_alive = 0;
+    printf("Аптечка восстановила %d HP и %d выносливости.\n", hp, stamina);
 }

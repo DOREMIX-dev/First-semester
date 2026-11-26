@@ -20,6 +20,7 @@ typedef struct Player {
     char name[MAX_FARMER_NAME];
     int hp, max_hp;
     int stamina, max_stamina;
+    int attack;
     int gold;
     int x, y;
     Buff buff;
@@ -34,6 +35,7 @@ void print_status(const Player* player);
 int apply_step_effect(Player* player, int base_cost);
 void show_inventory(const int* counts, const char item_names[][MAX_NAME_LEN], const int* ids);
 void add_item(int* counts, int* ids);
+int collect_item(Player* player, int item_id);
 void drop_item(int* counts, int* ids);
 int count_item(const int* ids, int item_id);
 const char* plural_raz(int n);

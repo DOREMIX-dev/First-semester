@@ -15,6 +15,9 @@ void destroy_player(Player* player)
     free(player);
 }
 
+// С таким уроном герой начинает игру.
+#define START_ATTACK 5
+
 Player* create_player(Player* previous)
 {
     char name[MAX_FARMER_NAME];
@@ -32,6 +35,7 @@ Player* create_player(Player* previous)
     strcpy(player->name, name);
     player->hp = player->max_hp = START_HP;
     player->stamina = player->max_stamina = START_STAMINA;
+    player->attack = START_ATTACK;
     destroy_player(previous);
     return player;
 }
@@ -100,6 +104,19 @@ void show_inventory(const int* counts, const char item_names[][MAX_NAME_LEN], co
     for (i = 0; i < INV_SIZE; i++) {
         printf("Слот %d: [%d] - %s\n", i, counts[i], item_names[ids[i]]);
     }
+}
+
+// Кладём предмет в первый пустой слот.
+int collect_item(Player* player, int item_id)
+{
+    for (int slot = 0; slot < INV_SIZE; slot++) {
+        if (player->counts[slot] == 0) {
+            player->counts[slot] = 1;
+            player->ids[slot] = item_id;
+            return 1;
+        }
+    }
+    return 0;
 }
 
 void add_item(int* counts, int* ids)

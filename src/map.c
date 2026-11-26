@@ -177,6 +177,8 @@ int can_walk(const Map* dungeon, int x, int y)
 }
 
 #define STEP_COST 1
+// Столько выносливости тратим на действие.
+#define INTERACTION_COST 2
 #define FLOOR_COST 5
 #define FLOOR_REWARD 10
 #define GOLD_LOSS_DIVISOR 2
@@ -239,10 +241,27 @@ static int read_direction(Direction* direction)
     }
 }
 
-static int move_hero(Map** map, Player* player, GameClock* clock, Direction direction)
+static int move_hero(Map** map, Player* player, GameClock* clock, Direction direction,
+    const char item_names[][MAX_NAME_LEN])
 {
     int x = player->x + (direction == RIGHT) - (direction == LEFT);
     int y = player->y + (direction == DOWN) - (direction == UP);
+    Entity* entity = find_entity_at((*map)->entities, (*map)->entity_count, x, y);
+    // Добываем ресурс, оставаясь на своей клетке.
+    if (entity && (entity->type == ENT_TREE || entity->type == ENT_ROCK)) {
+        spend_stamina(player, INTERACTION_COST);
+        harvest_resource(entity, player, item_names);
+        return !evacuate_if_needed(player, clock);
+    }
+    // Шагаем на клетку и подбираем аптечку.
+    if (entity && entity->type == ENT_HEAL) {
+        player->x = x;
+        player->y = y;
+        spend_stamina(player, apply_step_effect(player, INTERACTION_COST));
+        if (evacuate_if_needed(player, clock)) return 0;
+        use_healing_item(entity, player);
+        return 1;
+    }
     if (!can_walk(*map, x, y)) {
         puts("Проход закрыт стеной или препятствием.");
         return 1;
@@ -256,7 +275,7 @@ static int move_hero(Map** map, Player* player, GameClock* clock, Direction dire
     return next_floor(map, player, clock) && !evacuate_if_needed(player, clock);
 }
 
-void adventure(Player* player, GameClock* clock)
+void adventure(Player* player, GameClock* clock, const char item_names[][MAX_NAME_LEN])
 {
     if (player->hp == 0 || player->stamina == 0 || clock->hour == BEDTIME_HOUR) {
         puts("Перед приключением нужно отдохнуть.");
@@ -288,7 +307,7 @@ void adventure(Player* player, GameClock* clock)
                 break;
             }
             puts("Вернуться домой можно только с лестницы U.");
-        } else if (!move_hero(&map, player, clock, direction)) {
+        } else if (!move_hero(&map, player, clock, direction, item_names)) {
             break;
         }
     }

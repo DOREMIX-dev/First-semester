@@ -2,6 +2,7 @@
 #define ENTITY_H
 
 #include <stddef.h>
+#include "player.h"
 
 // Виды объектов на карте.
 typedef enum EntityType {
@@ -23,5 +24,7 @@ Entity make_entity(EntityType type, int x, int y, int depth);
 Entity* allocate_entities(size_t count);
 Entity* find_entity_at(Entity* entities, size_t count, int x, int y);
 void destroy_entities(Entity* entities);
+void harvest_resource(Entity* entity, Player* player, const char item_names[][MAX_NAME_LEN]);
+void use_healing_item(Entity* entity, Player* player);
 
 #endif
