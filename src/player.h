@@ -16,11 +16,17 @@ typedef struct Buff {
     int steps_left;
 } Buff;
 
+// Щит готов, включён или уже потрачен.
+typedef enum ShieldState {
+    SHIELD_READY, SHIELD_ACTIVE, SHIELD_SPENT
+} ShieldState;
+
 typedef struct Player {
     char name[MAX_FARMER_NAME];
     int hp, max_hp;
     int stamina, max_stamina;
-    int attack;
+    int attack, defense;
+    ShieldState shield;
     int gold;
     int x, y;
     Buff buff;
@@ -33,6 +39,7 @@ void destroy_player(Player* player);
 void print_player(const Player* player);
 void print_status(const Player* player);
 int apply_step_effect(Player* player, int base_cost);
+int damage_player(Player* player, int damage);
 void show_inventory(const int* counts, const char item_names[][MAX_NAME_LEN], const int* ids);
 void add_item(int* counts, int* ids);
 int collect_item(Player* player, int item_id);

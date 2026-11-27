@@ -213,6 +213,8 @@ static int next_floor(Map** map, Player* player, GameClock* clock)
 
     destroy_map(*map);
     *map = next;
+    // На новом этаже щит снова готов.
+    player->shield = SHIELD_READY;
     spend_stamina(player, FLOOR_COST);
     int available = INT_MAX - player->gold;
     int reward = next->depth > available / FLOOR_REWARD ? available : FLOOR_REWARD * next->depth;
@@ -262,6 +264,12 @@ static int move_hero(Map** map, Player* player, GameClock* clock, Direction dire
         use_healing_item(entity, player);
         return 1;
     }
+    // Тратим выносливость и обмениваемся ударами.
+    if (entity && entity->type == ENT_MONSTER) {
+        spend_stamina(player, INTERACTION_COST);
+        fight_monster(entity, player, item_names);
+        return !evacuate_if_needed(player, clock);
+    }
     if (!can_walk(*map, x, y)) {
         puts("Проход закрыт стеной или препятствием.");
         return 1;
@@ -292,6 +300,8 @@ void adventure(Player* player, GameClock* clock, const char item_names[][MAX_NAM
         destroy_map(map);
         return;
     }
+    // На новом этаже щит снова готов.
+    player->shield = SHIELD_READY;
     puts("Подземелье: @ — герой, # — стена, T — дерево, R — камень, + — аптечка, M — монстр, U — домой, D — вниз.");
     for (;;) {
         Direction direction;
@@ -299,6 +309,7 @@ void adventure(Player* player, GameClock* clock, const char item_names[][MAX_NAM
             player->hp, player->max_hp, player->stamina, player->max_stamina,
             player->gold, map->depth, clock->hour);
         print_status(player);
+        if (player->shield == SHIELD_ACTIVE) puts("Магический щит активен.");
         print_map(map, player);
         if (!read_direction(&direction)) break;
         if (direction == QUIT) {
@@ -313,4 +324,10 @@ void adventure(Player* player, GameClock* clock, const char item_names[][MAX_NAM
     }
     destroy_map(map);
     player->x = player->y = 0;
+    if (player->hp == 0 || player->stamina == 0 || clock->hour == BEDTIME_HOUR) {
+        // После обморока герой просыпается утром с полными силами.
+        sleep_until_morning(clock);
+        player->hp = player->max_hp;
+        player->stamina = player->max_stamina;
+    }
 }

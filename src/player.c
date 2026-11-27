@@ -17,6 +17,8 @@ void destroy_player(Player* player)
 
 // С таким уроном герой начинает игру.
 #define START_ATTACK 5
+#define START_DEFENSE 2
+#define SHIELD_HP_DIVISOR 2
 
 Player* create_player(Player* previous)
 {
@@ -36,6 +38,7 @@ Player* create_player(Player* previous)
     player->hp = player->max_hp = START_HP;
     player->stamina = player->max_stamina = START_STAMINA;
     player->attack = START_ATTACK;
+    player->defense = START_DEFENSE;
     destroy_player(previous);
     return player;
 }
@@ -71,6 +74,19 @@ void print_status(const Player* player)
     putchar('\n');
 }
 
+// Щит включается, когда после урона остаётся меньше половины здоровья.
+int damage_player(Player* player, int damage)
+{
+    int lost = damage < player->hp ? damage : player->hp;
+    player->hp -= lost;
+    if (player->shield == SHIELD_READY && player->hp > 0 &&
+        player->hp < player->max_hp - player->max_hp / SHIELD_HP_DIVISOR) {
+        player->shield = SHIELD_ACTIVE;
+        puts("Магический щит активирован!");
+    }
+    return lost;
+}
+
 int apply_step_effect(Player* player, int base_cost)
 {
     Buff* buff = &player->buff;
@@ -79,7 +95,7 @@ int apply_step_effect(Player* player, int base_cost)
     switch (buff->type) {
     case SPRAIN: cost *= SPRAIN_COST_MULTIPLIER; break;
     case POISON:
-        player->hp = player->hp > POISON_DAMAGE ? player->hp - POISON_DAMAGE : 0;
+        damage_player(player, POISON_DAMAGE);
         break;
     case VIGOR: cost = 0; break;
     case HEALTHY: break;

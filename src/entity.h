@@ -26,5 +26,6 @@ Entity* find_entity_at(Entity* entities, size_t count, int x, int y);
 void destroy_entities(Entity* entities);
 void harvest_resource(Entity* entity, Player* player, const char item_names[][MAX_NAME_LEN]);
 void use_healing_item(Entity* entity, Player* player);
+void fight_monster(Entity* entity, Player* player, const char item_names[][MAX_NAME_LEN]);
 
 #endif

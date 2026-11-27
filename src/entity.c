@@ -18,6 +18,10 @@
 #define NO_ITEM_ID 0
 #define HEALING_HP 20
 #define HEALING_STAMINA 10
+#define DEFENSE_DIVISOR 2
+#define MIN_DAMAGE 1
+#define MONSTER_GOLD 10
+#define TROPHY_CHANCE_PERCENT 30
 
 // На глубоких этажах характеристики выше.
 static int scaled_stat(int base, int depth)
@@ -116,4 +120,45 @@ void use_healing_item(Entity* entity, Player* player)
     player->stamina += stamina;
     entity->is_alive = 0;
     printf("Аптечка восстановила %d HP и %d выносливости.\n", hp, stamina);
+}
+
+// Из атаки вычитаем половину защиты. Минимальный урон — 1.
+static int attack_damage(int attack, int defense)
+{
+    int damage = attack - defense / DEFENSE_DIVISOR;
+    return damage < MIN_DAMAGE ? MIN_DAMAGE : damage;
+}
+
+// За победу даём золото и проверяем, выпал ли трофей.
+static void reward_victory(Entity* entity, Player* player, const char item_names[][MAX_NAME_LEN])
+{
+    entity->is_alive = 0;
+    int available = INT_MAX - player->gold;
+    int reward = available < MONSTER_GOLD ? available : MONSTER_GOLD;
+    player->gold += reward;
+    printf("Монстр побеждён. Получено %d золотых.\n", reward);
+    if (rand() % PERCENT_TOTAL >= TROPHY_CHANCE_PERCENT) return;
+    if (collect_item(player, entity->drop_item_id))
+        printf("Трофей: %s!\n", item_names[entity->drop_item_id]);
+    else
+        puts("Рюкзак полон!");
+}
+
+// Герой бьёт первым. Если монстр выжил, он отвечает.
+void fight_monster(Entity* entity, Player* player, const char item_names[][MAX_NAME_LEN])
+{
+    int damage = attack_damage(player->attack, entity->defense);
+    if (damage > entity->hp) damage = entity->hp;
+    entity->hp -= damage;
+    printf("Монстру нанесено %d урона.\n", damage);
+    if (entity->hp == 0) {
+        reward_victory(entity, player, item_names);
+    // Щит блокирует один удар монстра.
+    } else if (player->shield == SHIELD_ACTIVE) {
+        player->shield = SHIELD_SPENT;
+        puts("Магический щит поглотил удар монстра.");
+    } else {
+        int lost = damage_player(player, attack_damage(entity->attack, player->defense));
+        printf("Монстр нанёс %d урона герою.\n", lost);
+    }
 }
