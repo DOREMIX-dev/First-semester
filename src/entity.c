@@ -92,25 +92,27 @@ void destroy_entities(Entity* entities)
 }
 
 // Бьём по ресурсу и кладём добычу в рюкзак.
-void harvest_resource(Entity* entity, Player* player, const char item_names[][MAX_NAME_LEN])
+void harvest_resource(Entity* entity, Player* player, const char item_names[][MAX_NAME_LEN],
+    char event[EVENT_SIZE])
 {
     int damage = player->attack < entity->hp ? player->attack : entity->hp;
     entity->hp -= damage;
     if (entity->hp > 0) {
-        printf("Нанесено %d урона. Прочность ресурса: %d/%d.\n",
+        snprintf(event, EVENT_SIZE, "Нанесено %d урона. Прочность ресурса: %d/%d.",
             damage, entity->hp, entity->max_hp);
         return;
     }
 
     entity->is_alive = 0;
     if (collect_item(player, entity->drop_item_id))
-        printf("Вы добыли ресурс: %s!\n", item_names[entity->drop_item_id]);
+        snprintf(event, EVENT_SIZE, "Нанесено %d урона. Вы добыли ресурс: %s!",
+            damage, item_names[entity->drop_item_id]);
     else
-        puts("Рюкзак полон!");
+        snprintf(event, EVENT_SIZE, "Нанесено %d урона. Ресурс уничтожен. Рюкзак полон!", damage);
 }
 
 // Аптечка пополняет здоровье и выносливость.
-void use_healing_item(Entity* entity, Player* player)
+void use_healing_item(Entity* entity, Player* player, char event[EVENT_SIZE])
 {
     int hp = player->max_hp - player->hp;
     int stamina = player->max_stamina - player->stamina;
@@ -119,7 +121,7 @@ void use_healing_item(Entity* entity, Player* player)
     player->hp += hp;
     player->stamina += stamina;
     entity->is_alive = 0;
-    printf("Аптечка восстановила %d HP и %d выносливости.\n", hp, stamina);
+    snprintf(event, EVENT_SIZE, "Аптечка восстановила %d HP и %d выносливости.", hp, stamina);
 }
 
 // Из атаки вычитаем половину защиты. Минимальный урон — 1.
@@ -130,35 +132,40 @@ static int attack_damage(int attack, int defense)
 }
 
 // За победу даём золото и проверяем, выпал ли трофей.
-static void reward_victory(Entity* entity, Player* player, const char item_names[][MAX_NAME_LEN])
+static void reward_victory(Entity* entity, Player* player, const char item_names[][MAX_NAME_LEN],
+    int damage, char event[EVENT_SIZE])
 {
     entity->is_alive = 0;
     int available = INT_MAX - player->gold;
     int reward = available < MONSTER_GOLD ? available : MONSTER_GOLD;
     player->gold += reward;
-    printf("Монстр побеждён. Получено %d золотых.\n", reward);
-    if (rand() % PERCENT_TOTAL >= TROPHY_CHANCE_PERCENT) return;
+    int length = snprintf(event, EVENT_SIZE, "Нанесено %d урона. Монстр побеждён. Получено %d золотых.",
+        damage, reward);
+    // Если выпал трофей, добавляем его название к сообщению.
+    if (length < 0 || length >= EVENT_SIZE || rand() % PERCENT_TOTAL >= TROPHY_CHANCE_PERCENT) return;
     if (collect_item(player, entity->drop_item_id))
-        printf("Трофей: %s!\n", item_names[entity->drop_item_id]);
+        snprintf(event + length, EVENT_SIZE - (size_t)length, " Трофей: %s!", item_names[entity->drop_item_id]);
     else
-        puts("Рюкзак полон!");
+        snprintf(event + length, EVENT_SIZE - (size_t)length, " Рюкзак полон!");
 }
 
 // Герой бьёт первым. Если монстр выжил, он отвечает.
-void fight_monster(Entity* entity, Player* player, const char item_names[][MAX_NAME_LEN])
+void fight_monster(Entity* entity, Player* player, const char item_names[][MAX_NAME_LEN],
+    char event[EVENT_SIZE])
 {
     int damage = attack_damage(player->attack, entity->defense);
     if (damage > entity->hp) damage = entity->hp;
     entity->hp -= damage;
-    printf("Монстру нанесено %d урона.\n", damage);
     if (entity->hp == 0) {
-        reward_victory(entity, player, item_names);
+        reward_victory(entity, player, item_names, damage, event);
     // Щит блокирует один удар монстра.
     } else if (player->shield == SHIELD_ACTIVE) {
         player->shield = SHIELD_SPENT;
-        puts("Магический щит поглотил удар монстра.");
+        snprintf(event, EVENT_SIZE, "Монстру нанесено %d урона. Магический щит поглотил ответный удар.", damage);
     } else {
+        ShieldState previous_shield = player->shield;
         int lost = damage_player(player, attack_damage(entity->attack, player->defense));
-        printf("Монстр нанёс %d урона герою.\n", lost);
+        snprintf(event, EVENT_SIZE, "Монстру нанесено %d урона. Герой потерял %d HP.%s",
+            damage, lost, previous_shield != player->shield ? " Магический щит активирован!" : "");
     }
 }

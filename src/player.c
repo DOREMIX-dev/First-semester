@@ -82,7 +82,6 @@ int damage_player(Player* player, int damage)
     if (player->shield == SHIELD_READY && player->hp > 0 &&
         player->hp < player->max_hp - player->max_hp / SHIELD_HP_DIVISOR) {
         player->shield = SHIELD_ACTIVE;
-        puts("Магический щит активирован!");
     }
     return lost;
 }

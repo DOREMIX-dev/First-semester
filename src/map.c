@@ -4,6 +4,12 @@
 #include <ctype.h>
 #include <limits.h>
 #include <stdlib.h>
+#include <string.h>
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 #define MAP_MIN_SIZE 5
 #define MAP_MAX_SIZE 30
@@ -26,6 +32,17 @@ typedef struct Map {
     Entity* entities;
     size_t entity_count;
 } Map;
+
+// Храним итоги похода и последнее событие.
+typedef struct Trip {
+    size_t resources;
+    size_t monsters;
+    char event[EVENT_SIZE];
+} Trip;
+
+typedef enum TripState {
+    IN_PROGRESS, RETURNED_HOME, EVACUATED, INTERRUPTED
+} TripState;
 
 static void clear_cells(Map* dungeon)
 {
@@ -197,7 +214,7 @@ static int evacuate_if_needed(Player* player, const GameClock* clock)
     return 1;
 }
 
-static int next_floor(Map** map, Player* player, GameClock* clock)
+static int next_floor(Map** map, Player* player, GameClock* clock, char event[EVENT_SIZE])
 {
     if ((*map)->depth == INT_MAX) return 0;
     Map* next = calloc(1, sizeof(*next));
@@ -219,7 +236,7 @@ static int next_floor(Map** map, Player* player, GameClock* clock)
     int available = INT_MAX - player->gold;
     int reward = next->depth > available / FLOOR_REWARD ? available : FLOOR_REWARD * next->depth;
     player->gold += reward;
-    printf("Вы спустились на следующий этаж и получили %d золотых.\n", reward);
+    snprintf(event, EVENT_SIZE, "Вы спустились на следующий этаж и получили %d золотых.", reward);
     return 1;
 }
 
@@ -243,8 +260,24 @@ static int read_direction(Direction* direction)
     }
 }
 
+// Делаем шаг и записываем его результат.
+static void take_step(Player* player, int x, int y, int cost, char event[EVENT_SIZE])
+{
+    int hp_before = player->hp;
+    ShieldState previous_shield = player->shield;
+    player->x = x;
+    player->y = y;
+    spend_stamina(player, apply_step_effect(player, cost));
+    if (player->hp < hp_before) {
+        snprintf(event, EVENT_SIZE, "Герой потерял %d HP от отравления.%s",
+            hp_before - player->hp, previous_shield != player->shield ? " Магический щит активирован!" : "");
+    } else {
+        snprintf(event, EVENT_SIZE, "Герой сделал шаг.");
+    }
+}
+
 static int move_hero(Map** map, Player* player, GameClock* clock, Direction direction,
-    const char item_names[][MAX_NAME_LEN])
+    const char item_names[][MAX_NAME_LEN], Trip* trip)
 {
     int x = player->x + (direction == RIGHT) - (direction == LEFT);
     int y = player->y + (direction == DOWN) - (direction == UP);
@@ -252,35 +285,80 @@ static int move_hero(Map** map, Player* player, GameClock* clock, Direction dire
     // Добываем ресурс, оставаясь на своей клетке.
     if (entity && (entity->type == ENT_TREE || entity->type == ENT_ROCK)) {
         spend_stamina(player, INTERACTION_COST);
-        harvest_resource(entity, player, item_names);
-        return !evacuate_if_needed(player, clock);
+        harvest_resource(entity, player, item_names, trip->event);
+        if (!entity->is_alive) trip->resources++;
+        return 1;
     }
     // Шагаем на клетку и подбираем аптечку.
     if (entity && entity->type == ENT_HEAL) {
-        player->x = x;
-        player->y = y;
-        spend_stamina(player, apply_step_effect(player, INTERACTION_COST));
-        if (evacuate_if_needed(player, clock)) return 0;
-        use_healing_item(entity, player);
+        take_step(player, x, y, INTERACTION_COST, trip->event);
+        if (player->hp > 0 && player->stamina > 0) use_healing_item(entity, player, trip->event);
         return 1;
     }
     // Тратим выносливость и обмениваемся ударами.
     if (entity && entity->type == ENT_MONSTER) {
         spend_stamina(player, INTERACTION_COST);
-        fight_monster(entity, player, item_names);
-        return !evacuate_if_needed(player, clock);
+        fight_monster(entity, player, item_names, trip->event);
+        if (!entity->is_alive) trip->monsters++;
+        return 1;
     }
     if (!can_walk(*map, x, y)) {
-        puts("Проход закрыт стеной или препятствием.");
+        snprintf(trip->event, sizeof(trip->event), "Проход закрыт стеной или препятствием.");
         return 1;
     }
 
-    player->x = x;
-    player->y = y;
-    spend_stamina(player, apply_step_effect(player, STEP_COST));
-    if (evacuate_if_needed(player, clock)) return 0;
+    take_step(player, x, y, STEP_COST, trip->event);
+    if (player->hp == 0 || player->stamina == 0) return 1;
     if ((*map)->cells[y][x] != TILE_DOWN) return 1;
-    return next_floor(map, player, clock) && !evacuate_if_needed(player, clock);
+    return next_floor(map, player, clock, trip->event);
+}
+
+// Обрабатываем команду героя.
+static TripState update_trip(Map** map, Player* player, GameClock* clock, Direction direction,
+    const char item_names[][MAX_NAME_LEN], Trip* trip)
+{
+    if (direction == QUIT) {
+        if ((*map)->cells[player->y][player->x] == TILE_UP) return RETURNED_HOME;
+        snprintf(trip->event, sizeof(trip->event), "Вернуться домой можно только с лестницы U.");
+        return IN_PROGRESS;
+    }
+    if (!move_hero(map, player, clock, direction, item_names, trip)) return INTERRUPTED;
+    return evacuate_if_needed(player, clock) ? EVACUATED : IN_PROGRESS;
+}
+
+// Показываем карту, состояние героя и последнее событие.
+static void render_trip(const Map* map, const Player* player, const GameClock* clock, const Trip* trip)
+{
+    const char* term = getenv("TERM");
+#ifdef _WIN32
+    int terminal = _isatty(_fileno(stdout));
+#else
+    int terminal = isatty(STDOUT_FILENO);
+#endif
+    if (terminal && term && strcmp(term, "dumb") != 0) fputs("\033[2J\033[H", stdout);
+    puts("Подземелье: @ — герой, # — стена, T — дерево, R — камень, + — аптечка, M — монстр, U — домой, D — вниз.");
+    print_map(map, player);
+    printf("HP: %d/%d | Выносливость: %d/%d | Золото: %d | Этаж: %d | Время: %02d:00\n",
+        player->hp, player->max_hp, player->stamina, player->max_stamina,
+        player->gold, map->depth, clock->hour);
+    print_status(player);
+    if (player->shield == SHIELD_ACTIVE) puts("Магический щит активен.");
+    printf("Последнее событие: %s\n", trip->event);
+}
+
+// Записываем итоги похода в дневник.
+static void write_trip_report(const Player* player, const GameClock* clock, const Map* map,
+    const Trip* trip, TripState state)
+{
+    FILE* diary = fopen("diary.txt", "a");
+    if (!diary) {
+        puts("Не удалось открыть diary.txt для отчёта о походе.");
+        return;
+    }
+    int written = fprintf(diary, "%s | Поход завершён: день %d, этаж %d. Ресурсов добыто: %zu. Монстров побеждено: %zu. %s\n",
+        player->name, clock->day, map->depth, trip->resources, trip->monsters,
+        state == EVACUATED ? "Эвакуация." : "Возвращение домой.");
+    if (fclose(diary) != 0 || written < 0) puts("Не удалось сохранить отчёт о походе в diary.txt.");
 }
 
 void adventure(Player* player, GameClock* clock, const char item_names[][MAX_NAME_LEN])
@@ -302,29 +380,23 @@ void adventure(Player* player, GameClock* clock, const char item_names[][MAX_NAM
     }
     // На новом этаже щит снова готов.
     player->shield = SHIELD_READY;
-    puts("Подземелье: @ — герой, # — стена, T — дерево, R — камень, + — аптечка, M — монстр, U — домой, D — вниз.");
-    for (;;) {
+    Trip trip = {.event = "Поход начался."};
+    TripState state = IN_PROGRESS;
+    // Показываем карту, читаем команду и выполняем её.
+    while (state == IN_PROGRESS) {
         Direction direction;
-        printf("HP: %d/%d | Выносливость: %d/%d | Золото: %d | Этаж: %d | Время: %02d:00\n",
-            player->hp, player->max_hp, player->stamina, player->max_stamina,
-            player->gold, map->depth, clock->hour);
-        print_status(player);
-        if (player->shield == SHIELD_ACTIVE) puts("Магический щит активен.");
-        print_map(map, player);
+        render_trip(map, player, clock, &trip);
         if (!read_direction(&direction)) break;
-        if (direction == QUIT) {
-            if (map->cells[player->y][player->x] == TILE_UP) {
-                puts("Вы вернулись домой.");
-                break;
-            }
-            puts("Вернуться домой можно только с лестницы U.");
-        } else if (!move_hero(&map, player, clock, direction, item_names)) {
-            break;
-        }
+        state = update_trip(&map, player, clock, direction, item_names, &trip);
+    }
+    if (state == RETURNED_HOME) puts("Вы вернулись домой.");
+    if (state == EVACUATED) printf("Последнее событие: %s\n", trip.event);
+    if (state == RETURNED_HOME || state == EVACUATED) {
+        write_trip_report(player, clock, map, &trip, state);
     }
     destroy_map(map);
     player->x = player->y = 0;
-    if (player->hp == 0 || player->stamina == 0 || clock->hour == BEDTIME_HOUR) {
+    if (state == EVACUATED) {
         // После обморока герой просыпается утром с полными силами.
         sleep_until_morning(clock);
         player->hp = player->max_hp;
