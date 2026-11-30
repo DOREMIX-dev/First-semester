@@ -14,7 +14,7 @@
 #define PERCENT_TOTAL 100
 #define WOOD_ITEM_ID 1
 #define STONE_ITEM_ID 2
-#define MONSTER_DROP_ID 4
+#define BAD_APPLE_ITEM_ID 10
 #define NO_ITEM_ID 0
 #define HEALING_HP 20
 #define HEALING_STAMINA 10
@@ -56,7 +56,7 @@ Entity make_entity(EntityType type, int x, int y, int depth)
         entity.max_hp = scaled_stat(MONSTER_HP, depth);
         entity.attack = scaled_stat(MONSTER_ATTACK, depth);
         entity.defense = scaled_stat(MONSTER_DEFENSE, depth);
-        entity.drop_item_id = MONSTER_DROP_ID;
+        entity.drop_item_id = BAD_APPLE_ITEM_ID;
         break;
     }
     entity.hp = entity.max_hp;

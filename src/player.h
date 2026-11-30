@@ -2,7 +2,7 @@
 #define PLAYER_H
 
 #define INV_SIZE 10
-#define MAX_ITEMS 10
+#define MAX_ITEMS 11
 #define MAX_NAME_LEN 32
 #define MAX_FARMER_NAME 33
 
