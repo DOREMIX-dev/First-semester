@@ -62,6 +62,7 @@ void print_menu(void)
     printf("10 - Отправиться в приключение\n");
     printf("11 - Потратить часы на работу\n");
     printf("12 - Время и отдых\n");
+    printf(" P - Показать статистику\n");
     printf(" 0 - Выйти из программы\n");
     printf("--------------------------------------\n");
 }
@@ -304,8 +305,23 @@ void decode_variant(int hour)
 
 typedef enum MenuChoice {
     EXIT_GAME, CREATE_PLAYER, PLAYER_CARD, INVENTORY, ADD_ITEM, DROP_ITEM,
-    COMMON_ITEM, FIND_ITEM, DIARY, SCHEDULE, ADVENTURE, WORK, TIME_MENU
+    COMMON_ITEM, FIND_ITEM, DIARY, SCHEDULE, ADVENTURE, WORK, TIME_MENU, PLAYER_STATS
 } MenuChoice;
+
+// Сохраняем числовые команды и принимаем P для статистики.
+static int read_menu_choice(int* choice)
+{
+    char text[INPUT_SIZE];
+    while (read_text("Введите номер или букву действия: ", text, sizeof(text))) {
+        if ((text[0] == 'P' || text[0] == 'p') && text[1] == '\0') {
+            *choice = PLAYER_STATS;
+            return 1;
+        }
+        if (parse_hour(text, MAX_MENU_CHOICE, choice)) return 1;
+        puts("Выберите действие из меню.");
+    }
+    return 0;
+}
 
 static void handle_choice(MenuChoice choice, Player* player, GameClock* clock,
     char item_names[][MAX_NAME_LEN])
@@ -322,6 +338,7 @@ static void handle_choice(MenuChoice choice, Player* player, GameClock* clock,
         print_time(clock);
         show_inventory(player->counts, item_names, player->ids);
         break;
+    case PLAYER_STATS: print_stats(player); break;
     case WORK: work(clock); break;
     case TIME_MENU: time_menu(player, clock); break;
     case INVENTORY: show_inventory(player->counts, item_names, player->ids); break;
@@ -352,7 +369,7 @@ int main(void)
 
     while (1) {
         print_menu();
-        if (!read_int("Введите номер действия: ", EXIT_GAME, MAX_MENU_CHOICE, &choice) ||
+        if (!read_menu_choice(&choice) ||
             choice == EXIT_GAME) break;
         if (choice == CREATE_PLAYER) player = create_player(player);
         else handle_choice((MenuChoice)choice, player, &clock, item_names);

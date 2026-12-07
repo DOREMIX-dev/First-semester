@@ -1,6 +1,9 @@
 #ifndef PLAYER_H
 #define PLAYER_H
 
+#include <stdint.h>
+#include <time.h>
+
 #define INV_SIZE 10
 #define MAX_ITEMS 11
 #define MAX_NAME_LEN 32
@@ -21,6 +24,13 @@ typedef enum ShieldState {
     SHIELD_READY, SHIELD_ACTIVE, SHIELD_SPENT
 } ShieldState;
 
+// Накопленные показатели героя; -1 означает, что рекорда этажа пока нет.
+typedef struct Stats {
+    uintmax_t steps, resources, medkits, monsters;
+    int deepest_floor, max_damage_dealt, max_damage_taken;
+    intmax_t best_floor_seconds, played_seconds;
+} Stats;
+
 typedef struct Player {
     char name[MAX_FARMER_NAME];
     int hp, max_hp;
@@ -30,6 +40,8 @@ typedef struct Player {
     int gold;
     int x, y;
     Buff buff;
+    Stats stats;
+    time_t session_started;
     int counts[INV_SIZE];
     int ids[INV_SIZE];
 } Player;
@@ -37,6 +49,9 @@ typedef struct Player {
 Player* create_player(Player* previous);
 void destroy_player(Player* player);
 void print_player(const Player* player);
+intmax_t elapsed_seconds(time_t start, time_t end);
+intmax_t played_seconds(const Player* player);
+void print_stats(const Player* player);
 void print_status(const Player* player);
 int apply_step_effect(Player* player, int base_cost);
 int damage_player(Player* player, int damage);

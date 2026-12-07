@@ -1,6 +1,7 @@
 #include "player.h"
 #include "utils.h"
 #include <ctype.h>
+#include <inttypes.h>
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,9 +9,43 @@
 #define START_HP 100
 #define START_STAMINA 50
 
+// Системное время может быть недоступно или переведено назад.
+intmax_t elapsed_seconds(time_t start, time_t end)
+{
+    if (start == (time_t)-1 || end == (time_t)-1 || end < start) return 0;
+    double seconds = difftime(end, start);
+    return seconds >= (double)INTMAX_MAX ? INTMAX_MAX : (intmax_t)seconds;
+}
+
+// Складываем время предыдущих сессий и текущей.
+intmax_t played_seconds(const Player* player)
+{
+    intmax_t elapsed = elapsed_seconds(player->session_started, time(NULL));
+    intmax_t accumulated = player->stats.played_seconds;
+    return elapsed > INTMAX_MAX - accumulated ? INTMAX_MAX : accumulated + elapsed;
+}
+
+// Показываем статистику в меню и при завершении сессии героя.
+void print_stats(const Player* player)
+{
+    const Stats* stats = &player->stats;
+    printf("\nСтатистика героя %s\n", player->name);
+    printf("Шагов в походах: %" PRIuMAX "\n", stats->steps);
+    printf("Ресурсов добыто: %" PRIuMAX "\n", stats->resources);
+    printf("Аптечек собрано: %" PRIuMAX "\n", stats->medkits);
+    printf("Монстров побеждено: %" PRIuMAX "\n", stats->monsters);
+    printf("Максимальный этаж: %d\n", stats->deepest_floor);
+    printf("Максимальный нанесённый урон: %d\n", stats->max_damage_dealt);
+    printf("Максимальный полученный урон: %d\n", stats->max_damage_taken);
+    if (stats->best_floor_seconds < 0) puts("Рекорд этажа: пока нет");
+    else printf("Рекорд этажа: %" PRIdMAX " сек.\n", stats->best_floor_seconds);
+    printf("Общее время в игре: %" PRIdMAX " сек.\n", played_seconds(player));
+}
+
 void destroy_player(Player* player)
 {
     if (!player) return;
+    print_stats(player);
     printf("Память структуры по адресу %p освобождена\n", (void*)player);
     free(player);
 }
@@ -39,7 +74,9 @@ Player* create_player(Player* previous)
     player->stamina = player->max_stamina = START_STAMINA;
     player->attack = START_ATTACK;
     player->defense = START_DEFENSE;
+    player->stats.best_floor_seconds = -1;
     destroy_player(previous);
+    player->session_started = time(NULL);
     return player;
 }
 

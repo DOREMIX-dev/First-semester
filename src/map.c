@@ -28,6 +28,7 @@ typedef struct Map {
     int width;
     int height;
     int depth;
+    time_t entered_at;
     // Храним здесь объекты этажа.
     Entity* entities;
     size_t entity_count;
@@ -214,6 +215,19 @@ static int evacuate_if_needed(Player* player, const GameClock* clock)
     return 1;
 }
 
+// Замеряем этаж только при успешном спуске.
+static void enter_floor(Map* next, const Map* previous, Stats* stats)
+{
+    next->entered_at = time(NULL);
+    if (next->depth > stats->deepest_floor) stats->deepest_floor = next->depth;
+    if (previous && previous->entered_at != (time_t)-1 &&
+        next->entered_at != (time_t)-1 && next->entered_at >= previous->entered_at) {
+        intmax_t seconds = elapsed_seconds(previous->entered_at, next->entered_at);
+        if (stats->best_floor_seconds < 0 || seconds < stats->best_floor_seconds)
+            stats->best_floor_seconds = seconds;
+    }
+}
+
 static int next_floor(Map** map, Player* player, GameClock* clock, char event[EVENT_SIZE])
 {
     if ((*map)->depth == INT_MAX) return 0;
@@ -228,6 +242,7 @@ static int next_floor(Map** map, Player* player, GameClock* clock, char event[EV
         return 0;
     }
 
+    enter_floor(next, *map, &player->stats);
     destroy_map(*map);
     *map = next;
     // На новом этаже щит снова готов.
@@ -265,6 +280,7 @@ static void take_step(Player* player, int x, int y, int cost, char event[EVENT_S
 {
     int hp_before = player->hp;
     ShieldState previous_shield = player->shield;
+    if (player->stats.steps < UINTMAX_MAX) player->stats.steps++;
     player->x = x;
     player->y = y;
     spend_stamina(player, apply_step_effect(player, cost));
@@ -380,6 +396,7 @@ void adventure(Player* player, GameClock* clock, const char item_names[][MAX_NAM
     }
     // На новом этаже щит снова готов.
     player->shield = SHIELD_READY;
+    enter_floor(map, NULL, &player->stats);
     Trip trip = {.event = "Поход начался."};
     TripState state = IN_PROGRESS;
     // Показываем карту, читаем команду и выполняем её.

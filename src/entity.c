@@ -104,10 +104,12 @@ void harvest_resource(Entity* entity, Player* player, const char item_names[][MA
     }
 
     entity->is_alive = 0;
-    if (collect_item(player, entity->drop_item_id))
+    // Считаем только ресурсы, которые поместились в рюкзак.
+    if (collect_item(player, entity->drop_item_id)) {
+        if (player->stats.resources < UINTMAX_MAX) player->stats.resources++;
         snprintf(event, EVENT_SIZE, "Нанесено %d урона. Вы добыли ресурс: %s!",
             damage, item_names[entity->drop_item_id]);
-    else
+    } else
         snprintf(event, EVENT_SIZE, "Нанесено %d урона. Ресурс уничтожен. Рюкзак полон!", damage);
 }
 
@@ -121,6 +123,7 @@ void use_healing_item(Entity* entity, Player* player, char event[EVENT_SIZE])
     player->hp += hp;
     player->stamina += stamina;
     entity->is_alive = 0;
+    if (player->stats.medkits < UINTMAX_MAX) player->stats.medkits++;
     snprintf(event, EVENT_SIZE, "Аптечка восстановила %d HP и %d выносливости.", hp, stamina);
 }
 
@@ -136,6 +139,7 @@ static void reward_victory(Entity* entity, Player* player, const char item_names
     int damage, char event[EVENT_SIZE])
 {
     entity->is_alive = 0;
+    if (player->stats.monsters < UINTMAX_MAX) player->stats.monsters++;
     int available = INT_MAX - player->gold;
     int reward = available < MONSTER_GOLD ? available : MONSTER_GOLD;
     player->gold += reward;
@@ -156,6 +160,8 @@ void fight_monster(Entity* entity, Player* player, const char item_names[][MAX_N
     int damage = attack_damage(player->attack, entity->defense);
     if (damage > entity->hp) damage = entity->hp;
     entity->hp -= damage;
+    // Учитываем фактический урон в бою после защиты и ограничения по HP.
+    if (damage > player->stats.max_damage_dealt) player->stats.max_damage_dealt = damage;
     if (entity->hp == 0) {
         reward_victory(entity, player, item_names, damage, event);
     // Щит блокирует один удар монстра.
@@ -165,6 +171,7 @@ void fight_monster(Entity* entity, Player* player, const char item_names[][MAX_N
     } else {
         ShieldState previous_shield = player->shield;
         int lost = damage_player(player, attack_damage(entity->attack, player->defense));
+        if (lost > player->stats.max_damage_taken) player->stats.max_damage_taken = lost;
         snprintf(event, EVENT_SIZE, "Монстру нанесено %d урона. Герой потерял %d HP.%s",
             damage, lost, previous_shield != player->shield ? " Магический щит активирован!" : "");
     }
