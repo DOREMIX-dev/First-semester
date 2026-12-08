@@ -1,5 +1,6 @@
 #include "map.h"
 #include "player.h"
+#include "save.h"
 #include "utils.h"
 #include <stdio.h>
 #include <string.h>
@@ -62,6 +63,7 @@ void print_menu(void)
     printf("10 - Отправиться в приключение\n");
     printf("11 - Потратить часы на работу\n");
     printf("12 - Время и отдых\n");
+    printf(" S - Сохранить персонажа\n");
     printf(" P - Показать статистику\n");
     printf(" 0 - Выйти из программы\n");
     printf("--------------------------------------\n");
@@ -305,17 +307,19 @@ void decode_variant(int hour)
 
 typedef enum MenuChoice {
     EXIT_GAME, CREATE_PLAYER, PLAYER_CARD, INVENTORY, ADD_ITEM, DROP_ITEM,
-    COMMON_ITEM, FIND_ITEM, DIARY, SCHEDULE, ADVENTURE, WORK, TIME_MENU, PLAYER_STATS
+    COMMON_ITEM, FIND_ITEM, DIARY, SCHEDULE, ADVENTURE, WORK, TIME_MENU, PLAYER_STATS, SAVE_PLAYER
 } MenuChoice;
 
-// Сохраняем числовые команды и принимаем P для статистики.
+// Читаем буквенные и числовые команды главного меню.
 static int read_menu_choice(int* choice)
 {
     char text[INPUT_SIZE];
     while (read_text("Введите номер или букву действия: ", text, sizeof(text))) {
-        if ((text[0] == 'P' || text[0] == 'p') && text[1] == '\0') {
-            *choice = PLAYER_STATS;
-            return 1;
+        if (text[1] == '\0') {
+            switch (toupper((unsigned char)text[0])) {
+            case 'P': *choice = PLAYER_STATS; return 1;
+            case 'S': *choice = SAVE_PLAYER; return 1;
+            }
         }
         if (parse_hour(text, MAX_MENU_CHOICE, choice)) return 1;
         puts("Выберите действие из меню.");
@@ -337,6 +341,11 @@ static void handle_choice(MenuChoice choice, Player* player, GameClock* clock,
         print_status(player);
         print_time(clock);
         show_inventory(player->counts, item_names, player->ids);
+        break;
+    // Сохранение доступно только из главного меню.
+    case SAVE_PLAYER:
+        if (save_player(SAVE_PATH, player, clock)) printf("Персонаж сохранён в %s.\n", SAVE_PATH);
+        else printf("Не удалось сохранить персонажа в %s.\n", SAVE_PATH);
         break;
     case PLAYER_STATS: print_stats(player); break;
     case WORK: work(clock); break;

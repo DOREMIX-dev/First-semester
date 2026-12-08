@@ -434,3 +434,6 @@ FodyWeavers.xsd
 
 /diary.txt
 /output.txt
+
+/save.txt
+/save.txt.tmp
