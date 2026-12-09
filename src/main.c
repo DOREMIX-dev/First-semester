@@ -64,6 +64,7 @@ void print_menu(void)
     printf("11 - Потратить часы на работу\n");
     printf("12 - Время и отдых\n");
     printf(" S - Сохранить персонажа\n");
+    printf(" L - Загрузить персонажа\n");
     printf(" P - Показать статистику\n");
     printf(" 0 - Выйти из программы\n");
     printf("--------------------------------------\n");
@@ -307,7 +308,7 @@ void decode_variant(int hour)
 
 typedef enum MenuChoice {
     EXIT_GAME, CREATE_PLAYER, PLAYER_CARD, INVENTORY, ADD_ITEM, DROP_ITEM,
-    COMMON_ITEM, FIND_ITEM, DIARY, SCHEDULE, ADVENTURE, WORK, TIME_MENU, PLAYER_STATS, SAVE_PLAYER
+    COMMON_ITEM, FIND_ITEM, DIARY, SCHEDULE, ADVENTURE, WORK, TIME_MENU, PLAYER_STATS, SAVE_PLAYER, LOAD_PLAYER
 } MenuChoice;
 
 // Читаем буквенные и числовые команды главного меню.
@@ -318,6 +319,7 @@ static int read_menu_choice(int* choice)
         if (text[1] == '\0') {
             switch (toupper((unsigned char)text[0])) {
             case 'P': *choice = PLAYER_STATS; return 1;
+            case 'L': *choice = LOAD_PLAYER; return 1;
             case 'S': *choice = SAVE_PLAYER; return 1;
             }
         }
@@ -362,25 +364,34 @@ static void handle_choice(MenuChoice choice, Player* player, GameClock* clock,
     // Передаём в поход названия предметов.
     case ADVENTURE: adventure(player, clock, item_names); break;
     case EXIT_GAME:
-    case CREATE_PLAYER: break;
+    case CREATE_PLAYER:
+    case LOAD_PLAYER: break;
     }
 }
 
-int main(void)
+int main(int argc, char* argv[])
 {
     Player* player = NULL;
     char item_names[MAX_ITEMS][MAX_NAME_LEN];
     GameClock clock = { 1, MORNING_HOUR };
     int choice;
 
+    if (argc > 2) {
+        fprintf(stderr, "Использование: %s [файл сохранения]\n", argv[0]);
+        return 1;
+    }
     srand((unsigned int)time(NULL));
     if (!load_items(item_names)) return 1;
+
+    // Аргумент запуска загружает профиль до показа меню.
+    if (argc == 2) load_player(argv[1], &player, &clock);
 
     while (1) {
         print_menu();
         if (!read_menu_choice(&choice) ||
             choice == EXIT_GAME) break;
         if (choice == CREATE_PLAYER) player = create_player(player);
+        else if (choice == LOAD_PLAYER) load_player(SAVE_PATH, &player, &clock);
         else handle_choice((MenuChoice)choice, player, &clock, item_names);
     }
 
