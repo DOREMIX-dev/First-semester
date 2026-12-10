@@ -8,7 +8,12 @@
 #include <windows.h>
 #endif
 
-#define SAVE_HEADER "FARM_SAVE 1"
+#define LEGACY_SAVE_HEADER "FARM_SAVE 1"
+#define SAVE_HEADER "FARM_SAVE 2"
+#define SECONDS_PER_MINUTE 60
+#define MINUTES_PER_HOUR 60
+#define MAX_OFFLINE_HOURS 24
+#define GOLD_PER_MINUTE 2
 #define TEMP_SUFFIX ".tmp"
 
 // Пишем поля в фиксированном порядке, включая все слоты рюкзака.
@@ -30,7 +35,10 @@ static int write_save(FILE* file, const Player* player, const GameClock* clock)
         if (fprintf(file, "slot %d %d\n", player->counts[slot], player->ids[slot]) < 0)
             return 0;
     }
-    return 1;
+    // Замечаем реальное время после записи основных данных профиля.
+    time_t saved_at = time(NULL);
+    return saved_at != (time_t)-1 && (intmax_t)saved_at >= 0 &&
+        fprintf(file, "saved_at %" PRIdMAX "\n", (intmax_t)saved_at) >= 0;
 }
 
 // Заменяем сохранение после успешной записи и закрытия временного файла.
@@ -99,7 +107,7 @@ static int read_values(FILE* file, const char* label, uintmax_t* values,
 #define READ_VALUES(file, label, values, limits) \
     read_values(file, label, values, limits, sizeof(values) / sizeof((values)[0]), SIZE_MAX)
 
-static int read_profile(FILE* file, Player* player, GameClock* clock)
+static int read_profile(FILE* file, Player* player, GameClock* clock, intmax_t* saved_at)
 {
     char line[INPUT_SIZE];
     uintmax_t hero[7], game_time[2], stats[9], slot[2];
@@ -110,9 +118,12 @@ static int read_profile(FILE* file, Player* player, GameClock* clock)
     const uintmax_t slot_limits[] = {INT_MAX, MAX_ITEMS - 1};
     const size_t record_index = 7;
 
-    if (!read_save_line(file, line, sizeof(line)) || strcmp(line, SAVE_HEADER) != 0 ||
-        !read_save_line(file, player->name, sizeof(player->name)) ||
-        !READ_VALUES(file, "hero", hero, hero_limits) ||
+    if (!read_save_line(file, line, sizeof(line))) return 0;
+    int legacy = strcmp(line, LEGACY_SAVE_HEADER) == 0;
+    if (!legacy && strcmp(line, SAVE_HEADER) != 0) return 0;
+    if (!read_save_line(file, line, sizeof(line)) || strlen(line) >= sizeof(player->name)) return 0;
+    strcpy(player->name, line);
+    if (!READ_VALUES(file, "hero", hero, hero_limits) ||
         !READ_VALUES(file, "clock", game_time, clock_limits) ||
         !read_values(file, "stats", stats, stat_limits, sizeof(stats) / sizeof(stats[0]), record_index))
         return 0;
@@ -140,7 +151,26 @@ static int read_profile(FILE* file, Player* player, GameClock* clock)
         player->counts[i] = (int)slot[0];
         player->ids[i] = (int)slot[1];
     }
+    if (!legacy) {
+        uintmax_t timestamp[1];
+        const uintmax_t time_limit[] = {INTMAX_MAX};
+        if (!READ_VALUES(file, "saved_at", timestamp, time_limit)) return 0;
+        *saved_at = (intmax_t)timestamp[0];
+    }
     return fgetc(file) == EOF && !ferror(file);
+}
+
+// Начисляем доход за полные минуты с лимитом в сутки и с учётом вместимости кошелька.
+static void apply_offline_progress(Player* player, intmax_t saved_at)
+{
+    const int max_minutes = MAX_OFFLINE_HOURS * MINUTES_PER_HOUR;
+    intmax_t now = (intmax_t)player->session_started;
+    intmax_t minutes = saved_at >= 0 && now > saved_at ? (now - saved_at) / SECONDS_PER_MINUTE : 0;
+    int credited_minutes = minutes > max_minutes ? max_minutes : (int)minutes;
+    int reward = credited_minutes * GOLD_PER_MINUTE;
+    if (reward > INT_MAX - player->gold) reward = INT_MAX - player->gold;
+    player->gold += reward;
+    printf("Вы отсутствовали %" PRIdMAX " мин. Ваша ферма заработала %d золота!\n", minutes, reward);
 }
 
 // Меняем активного героя только после полной проверки сохранения.
@@ -155,7 +185,8 @@ void load_player(const char* path, Player** current, GameClock* clock)
 
     Player profile = {0};
     GameClock loaded_clock;
-    int valid = read_profile(file, &profile, &loaded_clock);
+    intmax_t saved_at = -1;
+    int valid = read_profile(file, &profile, &loaded_clock, &saved_at);
     if (fclose(file) != 0 || !valid) {
         printf("Файл сохранения %s повреждён или имеет неверный формат.\n", path);
         return;
@@ -172,4 +203,5 @@ void load_player(const char* path, Player** current, GameClock* clock)
     *current = loaded;
     *clock = loaded_clock;
     printf("Персонаж %s загружен из %s.\n", loaded->name, path);
+    apply_offline_progress(loaded, saved_at);
 }
