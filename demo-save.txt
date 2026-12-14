@@ -1,0 +1,16 @@
+FARM_SAVE 2
+Фермер
+hero 100 100 50 50 5 2 0
+clock 1 12
+stats 0 0 0 0 0 0 0 -1 0
+slot 1 1
+slot 1 2
+slot 0 0
+slot 0 0
+slot 0 0
+slot 0 0
+slot 0 0
+slot 0 0
+slot 0 0
+slot 0 0
+saved_at 1797234832
